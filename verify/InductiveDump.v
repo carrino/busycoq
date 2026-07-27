@@ -318,7 +318,39 @@ Definition analyse (tm:TM) (cfg:Config) (T:N) (dump:bool) : unit :=
   | _ => pr tt "RESULT verdict=timeout nlayers=0 states= nstates=0 flags=0 powsum_k="
   end.
 
-(* Argument parsing: same knobs as [Inductive_inf.parse_args], plus --dump. *)
+(* ------------------------------------------------------------------ *)
+(* The hint interface.                                                  *)
+(*                                                                      *)
+(* mxdys' counter certs (IndSBCv1.v 106/107, IndBECv1.v 100/122) do NOT *)
+(* come from the black-box search: they pass a hand-built [config_SBC]  *)
+(* / [config_BEC] carrying [ExtraRules] -- counter increment/decrement  *)
+(* rules over (d0,d1,d1a,qL,qR,QL,QR).  That is our anchor family plus   *)
+(* lap certificate in his notation.  The stock CLI cannot express one,   *)
+(* so the search can only ever be run in its hint-FREE mode, which is    *)
+(* not the mode that ate the counter families.  These flags let us feed  *)
+(* alphabets we inferred ourselves (alphabet_infer.py) into his engine.  *)
+(*                                                                      *)
+(* Words are digit strings ("010" = [0;1;0]); "." denotes the empty      *)
+(* word.  States are letters ("A" = 0).  NOTE: the search uses these     *)
+(* rules WITHOUT proof -- ExtraRules_WF is a separate obligation, so     *)
+(* this is an oracle, and every hint it uses must be re-proved.          *)
+(* ------------------------------------------------------------------ *)
+
+Fixpoint syms_of_str (x:string) : list BBinf.Sym :=
+  match x with
+  | EmptyString => []
+  | String "."%char _ => []
+  | String c x0 => ((N_of_ascii c) - (N_of_ascii "0"%char))%N :: syms_of_str x0
+  end.
+
+Definition q_of_str (x:string) : BBinf.Q :=
+  match x with
+  | String c _ => Q'_from_char c
+  | _ => 0%N
+  end.
+
+(* Argument parsing: same knobs as [Inductive_inf.parse_args], plus --dump
+   and the ExtraRules hints. *)
 Fixpoint parse_args2 (ls:list string) (cfg:Config) (tm:option TM) (T:N) (dump:bool) : unit :=
   match ls with
   | "--maxT"::h0::t => parse_args2 t cfg tm (N.of_uint (Decimal_uint_of_str h0)) dump
@@ -338,6 +370,31 @@ Fixpoint parse_args2 (ls:list string) (cfg:Config) (tm:option TM) (T:N) (dump:bo
       parse_args2 t (upd_config [set_mnc (N.of_uint (Decimal_uint_of_str h0))] cfg) tm T dump
   | "--max-period"::h0::t =>
       parse_args2 t (upd_config [set_max_period (N.of_uint (Decimal_uint_of_str h0))] cfg) tm T dump
+  (* ExtraRules hints, mirroring config_BEC / config_SBC *)
+  | "--bec"::d1::qL::qR::QL::QR::t =>
+      parse_args2 t (upd_config [add_ex_rules
+        [side_binary_inc_rule (syms_of_str d1) (syms_of_str qL) (syms_of_str qR)
+                              (q_of_str QL) (q_of_str QR)]] cfg) tm T dump
+  | "--becpos"::d0::d1::d1a::qL::qR::QL::QR::t =>
+      parse_args2 t (upd_config [add_ex_rules
+        [side_binary_Pos_inc_rule (syms_of_str d0) (syms_of_str d1) (syms_of_str d1a)
+                                  (syms_of_str qL) (syms_of_str qR)
+                                  (q_of_str QL) (q_of_str QR)]] cfg) tm T dump
+  | "--dec"::d0::d1::d1a::qL::qR::QL::QR::t =>
+      parse_args2 t (upd_config [add_ex_rules
+        [side_binary_dec_inc_rule (syms_of_str d0) (syms_of_str d1) (syms_of_str d1a)
+                                  (syms_of_str qL) (syms_of_str qR)
+                                  (q_of_str QL) (q_of_str QR)]] cfg) tm T dump
+  | "--ov0"::d0::d1::d1a::d1b::qL::qR::QL::QR::t =>
+      parse_args2 t (upd_config [add_ex_rules
+        [side_binary_dec_ov0_rule (syms_of_str d0) (syms_of_str d1) (syms_of_str d1a)
+                                  (syms_of_str d1b) (syms_of_str qL) (syms_of_str qR)
+                                  (q_of_str QL) (q_of_str QR)]] cfg) tm T dump
+  | "--ov1"::d0::d1::d1a::d1b::qL::qR::QL::QR::t =>
+      parse_args2 t (upd_config [add_ex_rules
+        [side_binary_dec_ov1_rule (syms_of_str d0) (syms_of_str d1) (syms_of_str d1a)
+                                  (syms_of_str d1b) (syms_of_str qL) (syms_of_str qR)
+                                  (q_of_str QL) (q_of_str QR)]] cfg) tm T dump
   | "--arithseq"::t => parse_args2 t (upd_config [set_enable_arithseq true] cfg) tm T dump
   | "--exploop"::t => parse_args2 t (config_exploop cfg) tm T dump
   | "--dump"::t => parse_args2 t cfg tm T true
